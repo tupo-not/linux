@@ -656,6 +656,19 @@ int mtk_plane_init(struct drm_device *dev, struct mtk_drm_plane *plane,
 		return err;
 	}
 
+	/*
+	 * The plane advertises alpha-capable formats, so DRM expects a
+	 * "pixel blend mode" property to go with them.  The hardware blends
+	 * premultiplied or straight alpha depending on the buffer modifier,
+	 * and can also ignore the pixel alpha entirely.
+	 */
+	err = drm_plane_create_blend_mode_property(&plane->base,
+			BIT(DRM_MODE_BLEND_PREMULTI) |
+			BIT(DRM_MODE_BLEND_COVERAGE) |
+			BIT(DRM_MODE_BLEND_PIXEL_NONE));
+	if (err)
+		DDPPR_ERR("failed to create blend mode property: %d\n", err);
+
 	drm_plane_helper_add(&plane->base, &mtk_plane_helper_funcs);
 
 	mtk_plane_attach_property(plane);
