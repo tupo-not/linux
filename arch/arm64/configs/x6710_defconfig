@@ -34,7 +34,7 @@ CONFIG_ARCH_REALTEK=y
 CONFIG_NUMA=y
 CONFIG_XEN=y
 CONFIG_COMPAT=y
-CONFIG_CMDLINE="console=tty0 console=ttyS0,921600n8 earlycon=mtk8250,mmio32,0x11002000 clk_ignore_unused regulator_ignore_unused pd_ignore_unused deferred_probe_timeout=2 ignore_loglevel panic=0 printk.devkmsg=on log_buf_len=4194304 pstore.kmsg_bytes=262144 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.record_size=0x1000 ramoops.console_size=0x40000 ramoops.ftrace_size=0 ramoops.pmsg_size=0x40000"
+CONFIG_CMDLINE="console=tty0 console=ttyS0,921600n8 earlycon=mtk8250,mmio32,0x11002000 clk_ignore_unused regulator_ignore_unused pd_ignore_unused ignore_loglevel panic=0 printk.devkmsg=on log_buf_len=4194304 pstore.kmsg_bytes=262144 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.record_size=0x1000 ramoops.console_size=0x40000 ramoops.ftrace_size=0 ramoops.pmsg_size=0x40000"
 CONFIG_CMDLINE_FORCE=y
 CONFIG_HIBERNATION=y
 CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
@@ -427,6 +427,16 @@ CONFIG_REGULATOR_TPS65219=y
 CONFIG_REGULATOR_ET5904=y
 CONFIG_REGULATOR_WL2866D=y
 CONFIG_MEDIA_CEC_SUPPORT=y
+CONFIG_MEDIA_SUPPORT=y
+# CONFIG_MEDIA_SUPPORT_FILTER is not set
+CONFIG_MEDIA_PLATFORM_DRIVERS=y
+CONFIG_VIDEO_DEV=y
+CONFIG_MEDIA_CONTROLLER=y
+CONFIG_VIDEO_V4L2_SUBDEV_API=y
+CONFIG_PHY_MTK_MIPI_CSI_2_1=y
+CONFIG_MTK_SENINF6S=y
+CONFIG_MTK_CAMSV6S=y
+CONFIG_VIDEO_GC02M1=y
 CONFIG_DRM=y
 CONFIG_DRM_MEDIATEK=y
 CONFIG_DRM_MEDIATEK_V2=y
@@ -591,6 +601,11 @@ CONFIG_TI_SCI_CLK=y
 # CONFIG_COMMON_CLK_MT8196_VDECSYS is not set
 # CONFIG_COMMON_CLK_MT8196_VENCSYS is not set
 CONFIG_COMMON_CLK_MT6893_PG=y
+CONFIG_COMMON_CLK_MT6893_CAMSYS=y
+CONFIG_COMMON_CLK_MT6893=y
+CONFIG_COMMON_CLK_MT6893_MDPSYS=y
+CONFIG_COMMON_CLK_MT6893_MMSYS=y
+CONFIG_MTK_SMI=y
 CONFIG_COMMON_CLK_QCOM=y
 # CONFIG_CLK_ELIZA_DISPCC is not set
 # CONFIG_CLK_ELIZA_TCSRCC is not set

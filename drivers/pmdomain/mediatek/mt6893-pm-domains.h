@@ -471,6 +471,14 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6893[] = {
 				    MT8192_TOP_AXI_PROT_EN_2_STA1),
 		},
 	},
+	/*
+	 * CAM bus-protection release acks are ignored on power-on, exactly
+	 * like the vendor SPM sequence ("prot ack check after release
+	 * protect is ignored"): on MT6893 the EN_2 STA1 bit1 never clears
+	 * even though the CLR write lands and the MM/EN_1 steps ack fine,
+	 * so polling it makes mcscpsys probe fail with -110 and no genpd
+	 * provider is ever registered.
+	 */
 	[MT6893_POWER_DOMAIN_CAM] = {
 		.name = "cam",
 		.sta_mask = BIT(23),
@@ -480,28 +488,29 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6893[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 		.bp_cfg = {
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_2_CAM_STEP1,
 				    MT8192_TOP_AXI_PROT_EN_2_SET,
 				    MT8192_TOP_AXI_PROT_EN_2_CLR,
 				    MT8192_TOP_AXI_PROT_EN_2_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_STEP2,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_1_CAM_STEP3,
 				    MT8192_TOP_AXI_PROT_EN_1_SET,
 				    MT8192_TOP_AXI_PROT_EN_1_CLR,
 				    MT8192_TOP_AXI_PROT_EN_1_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_STEP4,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
 		},
 	},
+	/* CAM_RAW* release acks ignored too, same rationale as CAM above. */
 	[MT6893_POWER_DOMAIN_CAM_RAWA] = {
 		.name = "cam_rawa",
 		.sta_mask = BIT(24),
@@ -511,12 +520,12 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6893[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 		.bp_cfg = {
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWA_STEP1,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWA_STEP2,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
@@ -532,12 +541,12 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6893[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 		.bp_cfg = {
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWB_STEP1,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWB_STEP2,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
@@ -553,12 +562,12 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6893[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 		.bp_cfg = {
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWC_STEP1,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
-			BUS_PROT_WR(INFRA,
+			BUS_PROT_WR_IGN(INFRA,
 				    MT6893_TOP_AXI_PROT_EN_MM_CAM_RAWC_STEP2,
 				    MT8192_TOP_AXI_PROT_EN_MM_SET,
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,

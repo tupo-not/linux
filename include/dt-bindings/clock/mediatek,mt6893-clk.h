@@ -496,4 +496,27 @@
 #define CLK_MCU_ARMPLL_BL_GANG		3
 #define CLK_MCU_NR_CLK			4
 
+/* CAMSYS_MAIN (camsys@1a000000), index space of the vendor
+ * MT6885-family camsys clock driver (stock camsys consumers use
+ * <&camsys N> with these numbers).
+ */
+#define CLK_CAM_LARB13			1
+#define CLK_CAM_LARBX			2
+#define CLK_CAM_DFP_VAD			3
+#define CLK_CAM_CAM			4
+#define CLK_CAM_CAMTG			5
+#define CLK_CAM_LARB14			6
+#define CLK_CAM_LARB15			7
+#define CLK_CAM_SENINF			8
+#define CLK_CAM_CAMSV0			9
+#define CLK_CAM_CAMSV1			10
+#define CLK_CAM_CAMSV2			11
+#define CLK_CAM_CAMSV3			12
+#define CLK_CAM_CCU0			13
+#define CLK_CAM_CCU1			14
+#define CLK_CAM_MRAW0			15
+#define CLK_CAM_MRAW1			16
+#define CLK_CAM_FAKE_ENG		17
+#define CLK_CAM_NR_CLK			18
+
 #endif /* _DT_BINDINGS_CLK_MT6893_H */

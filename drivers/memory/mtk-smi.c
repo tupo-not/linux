@@ -733,7 +733,13 @@ static struct platform_driver mtk_smi_larb_driver = {
 	.probe	= mtk_smi_larb_probe,
 	.remove = mtk_smi_larb_remove,
 	.driver	= {
-		.name = "mtk-smi-larb-legacy",
+		/*
+		 * Not "-legacy": that name is taken by the downstream driver
+		 * (mtk-smi-downstream.c, owns the v2 display larbs).  This
+		 * driver only matches the mt6893 larbs/commons, which the
+		 * downstream driver has no entries for.
+		 */
+		.name = "mtk-smi-larb",
 		.of_match_table = mtk_smi_larb_of_ids,
 		.pm             = &smi_larb_pm_ops,
 	}
@@ -781,6 +787,14 @@ static const struct mtk_smi_common_plat mtk_smi_common_mt6893 = {
 	.has_gals = true,
 	.bus_sel  = F_MMU1_LARB(1) | F_MMU1_LARB(2) | F_MMU1_LARB(4) |
 		    F_MMU1_LARB(5) | F_MMU1_LARB(7),
+};
+
+static const struct mtk_smi_common_plat mtk_smi_sub_common_mt6893 = {
+	/* mdp_smi_common@1f002000: larb13 (camsys) → this → smi_common@1411f000.
+	 * Stock DT wires apb/smi/gals from the mdpsys SMI0/SMI1/SMI2 gates
+	 * (raw ids 0x24/0x28/0x2c); the island itself is MTCMOS-powered. */
+	.type     = MTK_SMI_GEN2_SUB_COMM,
+	.has_gals = true,
 };
 
 static const struct mtk_smi_common_plat mtk_smi_common_mt8183 = {
@@ -846,6 +860,7 @@ static const struct of_device_id mtk_smi_common_of_ids[] = {
 	{.compatible = "mediatek,mt6779-smi-common", .data = &mtk_smi_common_mt6779},
 	{.compatible = "mediatek,mt6795-smi-common", .data = &mtk_smi_common_mt6795},
 	{.compatible = "mediatek,mt6893-smi-common", .data = &mtk_smi_common_mt6893},
+	{.compatible = "mediatek,mt6893-smi-sub-common", .data = &mtk_smi_sub_common_mt6893},
 	{.compatible = "mediatek,mt8167-smi-common", .data = &mtk_smi_common_gen2},
 	{.compatible = "mediatek,mt8173-smi-common", .data = &mtk_smi_common_gen2},
 	{.compatible = "mediatek,mt8183-smi-common", .data = &mtk_smi_common_mt8183},
@@ -978,11 +993,14 @@ static struct platform_driver * const smidrivers[] = {
 static int __init mtk_smi_init(void)
 {
 	/*
-	 * The downstream SMI driver (drivers/memory/mtk-smi-downstream.c, built
-	 * with the v2 display stack) owns this driver name space: registering
-	 * ours as well fails with -EBUSY, which in turn made every v2 display
-	 * component report "need larb device".  Let the downstream driver own it
-	 * while the v2 stack is enabled (it also provides the iommu helpers).
+	 * The downstream SMI driver (drivers/memory/mtk-smi-downstream.c,
+	 * built with the v2 display stack) owns ALL larbs/commons,
+	 * including mt6893 (its match tables carry mt6893 larb/common
+	 * entries with MT6893-specific init values).  Registering ours
+	 * as well binds smi_common@1411f000 upstream, whose generic
+	 * gen2 init corrupts the MMSYS SMI path -> display garbage +
+	 * OVL underflow from fb takeover (verified on device).
+	 * Keep registration off while the v2 stack is enabled.
 	 */
 	if (IS_ENABLED(CONFIG_DRM_MEDIATEK_V2))
 		return 0;

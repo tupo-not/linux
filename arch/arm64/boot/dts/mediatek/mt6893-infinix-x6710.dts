@@ -881,9 +881,58 @@
 	status = "okay";
 };
 
+/*
+ * i2c1 (11d00000) carries no ET5904: the stock overlay puts the
+ * camera ET5904 on i2c4 (fragment@13; stock i2c4 = 11d02000, the
+ * same controller our &i2c4 uses - verified by i2c probe and by
+ * the stock base DTB extracted from lk.img).  The second chip
+ * that ACKs at 0x28 on our i2c3 sits on the stock PMIC bus
+ * (11cb0000) and powers the main cameras; nothing needs a node
+ * there.
+ */
+
 /* i2c4: ET5904 camera/display bias regulators */
 &i2c4 {
 	status = "okay";
+	/* Stock X6710 i2c4 (fragment@74): open-drain 400 kHz. */
+	clock-frequency = <400000>;
+
+	/*
+	 * GC02M1 depth camera (cam2, stock gc02m1_mipi_raw):
+	 * 7-bit i2c 0x10 @ 400 kHz, 24 MHz mclk on the CMMCLK3 pad
+	 * (GPIO136) via CAMTG3_SEL,
+	 * rst GPIO130 / pdn GPIO133, AVDD 2.8 V from ET5904 #2 LDO44,
+	 * DOVDD 1.8 V from MT6359 vcamio.  1600x1200 RAW10 RGGB,
+	 * single MIPI data lane @ 840 Mbps -> seninf port 5 / camsv2
+	 * (stock CSI port 5 = macro-0 B half + CSI2 module 1, depth
+	 * cam wiring from the stock HAL getCSIInfo table).
+	 *
+	 * MT6893 CMMCLK3 (GPIO136) is driven by TG3 = CAMTG4_SEL
+	 * (the CAMTG muxes are TG0..5: CAMTG_SEL, CAMTG2_SEL,
+	 * CAMTG3_SEL, CAMTG4_SEL, CAMTG5_SEL, CAMTG6_SEL).
+	 */
+	gc02m1_cam2: gc02m1@10 {
+		compatible = "galaxycore,gc02m1";
+		reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG4_SEL>;
+		clock-names = "xclk";
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG4_SEL>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam2_mclk_4ma>;
+		avdd-supply = <&et5904_ldo44>;
+		dovdd-supply = <&mt_pmic_vcamio_ldo_reg>;
+		reset-gpios = <&pio 130 GPIO_ACTIVE_HIGH>;
+		powerdown-gpios = <&pio 133 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+
+		port {
+			gc02m1_cam2_out: endpoint {
+				remote-endpoint = <&seninf5_in>;
+				data-lanes = <1>;
+			};
+		};
+	};
 
 	et5904: et5904@28 {
 		compatible = "tran,et5904";
@@ -917,6 +966,11 @@
 			};
 		};
 	};
+};
+
+/* Pair the seninf port-4 sink endpoint with the macro sensor. */
+&seninf4_in {
+	remote-endpoint = <&gc02m1_cam3_out>;
 };
 
 /* i2c5: MT6360 PMIC / charger / Type-C */
@@ -1125,6 +1179,182 @@
 		status = "okay";
 	};
 };
+
+/* i2c8: GC02M1 macro camera (cam3, stock i2c@11d04000 @ 400 kHz) */
+&i2c8 {
+	/* Stock X6710 i2c8 (fragment@78): open-drain 400 kHz. */
+	clock-frequency = <400000>;
+	/*
+	 * GC02M1 macro camera (cam3, stock gc02m1macro_mipi_raw):
+	 * 7-bit i2c 0x10 @ 400 kHz, 24 MHz mclk on the CMMCLK2 pad
+	 * (GPIO151) via CAMTG2_SEL,
+	 * rst GPIO145 / pdn GPIO148, AVDD 2.8 V from ET5904 #2 LDO44,
+	 * DOVDD 1.8 V from MT6359 vcamio.  Same 1600x1200 RAW10 RGGB
+	 * single-lane module as cam2, differing in three init registers
+	 * -> seninf port 4 / camsv3 (stock CSI port 4 = macro-0 A half +
+	 * CSI2 module 0).
+	 *
+	 * MT6893 CMMCLK2 (GPIO151) is driven by TG2 = CAMTG3_SEL
+	 * (not CAMTG2_SEL, which drives CMMCLK1 on GPIO150).
+	 */
+	gc02m1_cam3: gc02m1macro@10 {
+		compatible = "galaxycore,gc02m1macro";
+		reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG3_SEL>;
+		clock-names = "xclk";
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG3_SEL>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam3_mclk_4ma>;
+		avdd-supply = <&et5904_ldo44>;
+		dovdd-supply = <&mt_pmic_vcamio_ldo_reg>;
+		reset-gpios = <&pio 145 GPIO_ACTIVE_HIGH>;
+		powerdown-gpios = <&pio 148 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+
+		port {
+			gc02m1_cam3_out: endpoint {
+				remote-endpoint = <&seninf4_in>;
+				data-lanes = <1>;
+			};
+		};
+	};
+};
+
+/* Pair the seninf port-5 sink endpoint with the depth sensor. */
+&seninf5_in {
+	remote-endpoint = <&gc02m1_cam2_out>;
+};
+
+/* ------------------------------------------------------------------ */
+/* Camera (GC02M1 depth/macro V4L2)                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Pin assignments copied from the stock X6710 FDT (TG index = CMMCLK
+ * pin number; topckgen mux names are TG0..5 = CAMTG, CAMTG2..CAMTG6):
+ *   cam0 (S5KHM6SX main)  rst GPIO131, mclk CMMCLK1/TG1 (camtg2_sel) on GPIO150
+ *   cam1 (S5KGD2SP front) rst GPIO143, pdn GPIO15, mclk CMMCLK0/TG0 (camtg_sel) on GPIO149
+ *   cam2 (GC02M1 depth)   rst GPIO130, pdn GPIO133, mclk CMMCLK3/TG3 (camtg4_sel) on GPIO136
+ *   cam3 (GC02M1 macro)   rst GPIO145, pdn GPIO148, mclk CMMCLK2/TG2 (camtg3_sel) on GPIO151
+ * Pinmux values are pin << 8 | function, matching the other pins in
+ * this file.  Drive strength is in mA (2/4/6/8 -> vendor raw 0..3).
+ */
+&pio {
+	cam_default: camdefault {
+		/* Safe idle: resets and power-downs low, clocks muxed off. */
+		pins-rst-pdn {
+			pinmux = <0x8300 0x8f00 0x0f00 0x8200
+				  0x8500 0x9100 0x9400>;
+			output-low;
+		};
+	};
+
+	cam0_rst0: cam0-rst-low {
+		pins-rst { pinmux = <0x8300>; output-low; };
+	};
+	cam0_rst1: cam0-rst-high {
+		pins-rst { pinmux = <0x8300>; output-high; };
+	};
+	cam1_rst0: cam1-rst-low {
+		pins-rst { pinmux = <0x8f00>; output-low; };
+	};
+	cam1_rst1: cam1-rst-high {
+		pins-rst { pinmux = <0x8f00>; output-high; };
+	};
+	cam1_pnd0: cam1-pnd-low {
+		pins-pnd { pinmux = <0x0f00>; output-low; };
+	};
+	cam1_pnd1: cam1-pnd-high {
+		pins-pnd { pinmux = <0x0f00>; output-high; };
+	};
+	cam2_rst0: cam2-rst-low {
+		pins-rst { pinmux = <0x8200>; output-low; };
+	};
+	cam2_rst1: cam2-rst-high {
+		pins-rst { pinmux = <0x8200>; output-high; };
+	};
+	cam2_pnd0: cam2-pnd-low {
+		pins-pnd { pinmux = <0x8500>; output-low; };
+	};
+	cam2_pnd1: cam2-pnd-high {
+		pins-pnd { pinmux = <0x8500>; output-high; };
+	};
+	cam3_rst0: cam3-rst-low {
+		pins-rst { pinmux = <0x9100>; output-low; };
+	};
+	cam3_rst1: cam3-rst-high {
+		pins-rst { pinmux = <0x9100>; output-high; };
+	};
+	cam3_pnd0: cam3-pnd-low {
+		pins-pnd { pinmux = <0x9400>; output-low; };
+	};
+	cam3_pnd1: cam3-pnd-high {
+		pins-pnd { pinmux = <0x9400>; output-high; };
+	};
+
+	cam0_mclk_off: cam0-mclk-off {
+		pins-mclk { pinmux = <0x9600>; };
+	};
+	cam0_mclk_2ma: cam0-mclk-2ma {
+		pins-mclk { pinmux = <0x9601>; drive-strength = <2>; };
+	};
+	cam0_mclk_4ma: cam0-mclk-4ma {
+		pins-mclk { pinmux = <0x9601>; drive-strength = <4>; };
+	};
+	cam0_mclk_6ma: cam0-mclk-6ma {
+		pins-mclk { pinmux = <0x9601>; drive-strength = <6>; };
+	};
+	cam0_mclk_8ma: cam0-mclk-8ma {
+		pins-mclk { pinmux = <0x9601>; drive-strength = <8>; };
+	};
+	cam1_mclk_off: cam1-mclk-off {
+		pins-mclk { pinmux = <0x9500>; };
+	};
+	cam1_mclk_2ma: cam1-mclk-2ma {
+		pins-mclk { pinmux = <0x9501>; drive-strength = <2>; };
+	};
+	cam1_mclk_4ma: cam1-mclk-4ma {
+		pins-mclk { pinmux = <0x9501>; drive-strength = <4>; };
+	};
+	cam1_mclk_6ma: cam1-mclk-6ma {
+		pins-mclk { pinmux = <0x9501>; drive-strength = <6>; };
+	};
+	cam1_mclk_8ma: cam1-mclk-8ma {
+		pins-mclk { pinmux = <0x9501>; drive-strength = <8>; };
+	};
+	cam2_mclk_off: cam2-mclk-off {
+		pins-mclk { pinmux = <0x8800>; };
+	};
+	cam2_mclk_2ma: cam2-mclk-2ma {
+		pins-mclk { pinmux = <0x8801>; drive-strength = <2>; };
+	};
+	cam2_mclk_4ma: cam2-mclk-4ma {
+		pins-mclk { pinmux = <0x8801>; drive-strength = <4>; };
+	};
+	cam2_mclk_6ma: cam2-mclk-6ma {
+		pins-mclk { pinmux = <0x8801>; drive-strength = <6>; };
+	};
+	cam2_mclk_8ma: cam2-mclk-8ma {
+		pins-mclk { pinmux = <0x8801>; drive-strength = <8>; };
+	};
+	cam3_mclk_off: cam3-mclk-off {
+		pins-mclk { pinmux = <0x9700>; };
+	};
+	cam3_mclk_2ma: cam3-mclk-2ma {
+		pins-mclk { pinmux = <0x9701>; drive-strength = <2>; };
+	};
+	cam3_mclk_4ma: cam3-mclk-4ma {
+		pins-mclk { pinmux = <0x9701>; drive-strength = <4>; };
+	};
+	cam3_mclk_6ma: cam3-mclk-6ma {
+		pins-mclk { pinmux = <0x9701>; drive-strength = <6>; };
+	};
+	cam3_mclk_8ma: cam3-mclk-8ma {
+		pins-mclk { pinmux = <0x9701>; drive-strength = <8>; };
+	};
+};
+
 
 /* ------------------------------------------------------------------ */
 /* SPI                                                                 */

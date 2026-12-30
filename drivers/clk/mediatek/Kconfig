@@ -389,6 +389,16 @@ config COMMON_CLK_MT6893_IMP_IIC_WRAP
 	help
 	  This driver supports MediaTek MT6893 imp_iic_wrap clocks.
 
+config COMMON_CLK_MT6893_CAMSYS
+	tristate "Clock driver for MediaTek MT6893 camsys"
+	depends on COMMON_CLK_MT6893
+	default COMMON_CLK_MT6893
+	help
+	  This driver supports the MediaTek MT6893 CAMSYS_MAIN gate
+	  clocks (LARB/CAM/CAMTG/SENINF/CAMSV/CCU CGPDN bits), which the
+	  camera sensor interface (seninf) needs enabled before its
+	  registers are accessible.
+
 config COMMON_CLK_MT6893_MCUCFG
 	tristate "Clock driver for MediaTek MT6893 mcucfg"
 	depends on COMMON_CLK_MT6893

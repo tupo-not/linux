@@ -922,6 +922,22 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
 		}
 	}
 
+	/*
+	 * Also make the IOMMU device a runtime-PM supplier of its consumers.
+	 * Without this, a consumer's runtime_resume (e.g. camsv start_streaming)
+	 * never resumes the M4U, while the TLB range flushes in map/unmap are
+	 * skipped because pm_runtime_get_if_in_use(m4u) is false.  IOVAs reused
+	 * by the next streaming session then keep stale TLB translations and
+	 * DMA writes to pages that have been freed and reused (observed as
+	 * camera frames overwriting kernel page tables on the second stream).
+	 */
+	link = device_link_add(dev, data->dev,
+			       DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS);
+	if (!link) {
+		dev_err(dev, "Unable to link %s\n", dev_name(data->dev));
+		goto link_remove;
+	}
+
 	return &data->iommu;
 
 link_remove:
@@ -944,6 +960,8 @@ static void mtk_iommu_release_device(struct device *dev)
 	data = dev_iommu_priv_get(dev);
 	if (!MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM))
 		return;
+
+	device_link_remove(dev, data->dev);
 
 	for (i = 0; i < fwspec->num_ids; i++) {
 		larbid = MTK_M4U_TO_LARB(fwspec->ids[i]);
@@ -1614,17 +1632,19 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
 };
 
 static const struct mtk_iommu_plat_data mt6893_data = {
+	/* Single M4U bank, flat port-id decode: larb = id >> 5 (stock X6710 port
+	 * ids, e.g. M4U_PORT_L13_CAM_CAMSV2_MDP = 13 << 5 | 4 = 0x1a4, work
+	 * unchanged).  The stock multi-domain/larbid_remap clone was wrong for
+	 * this SoC: there is only one pgtable and no sub-common id remap on the
+	 * iommu side (the larb13 → mdp sub-common hop is SMI-internal). */
 	.m4u_plat     = M4U_MT8192,
-	.flags        = HAS_BCLK | OUT_ORDER_WR_EN | HAS_SUB_COMM_2BITS |
-			WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+	.flags        = HAS_BCLK | OUT_ORDER_WR_EN | WR_THROT_EN |
+			PGTABLE_PA_35_EN | MTK_IOMMU_TYPE_MM,
 	.inv_sel_reg  = REG_MMU_INV_SEL_GEN2,
 	.banks_num    = 1,
 	.banks_enable = {true},
-	.iova_region  = mt8192_multi_dom,
-	.iova_region_nr = ARRAY_SIZE(mt8192_multi_dom),
-	.iova_region_larb_msk = mt8192_larb_region_msk,
-	.larbid_remap    = {{0}, {1}, {4, 5}, {7}, {2}, {9, 11, 19, 20},
-			    {0, 14, 16}, {0, 13, 18, 17}},
+	.iova_region  = single_domain,
+	.iova_region_nr = ARRAY_SIZE(single_domain),
 };
 
 static const struct mtk_iommu_plat_data mt8167_data = {

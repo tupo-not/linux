@@ -82,6 +82,20 @@ config PHY_MTK_MIPI_CSI_0_5
 	  To compile this driver as a module, choose M here: the
 	  module will be called phy-mtk-mipi-csi-0-5.
 
+config PHY_MTK_MIPI_CSI_2_1
+	tristate "MediaTek MIPI CSI-2 DPHY RX Driver (MT6893)"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on OF
+	select GENERIC_PHY
+	help
+	  Enable this to support the MT6893 (MT6889 family) MIPI CSI-2
+	  DPHY receiver block. MIPI ports 4 and 5 are the A/B split halves
+	  of one 4D1C analog PHY and share a single register block at
+	  0x11c82000, programmed with the stock X6710 HAL sequence.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called phy-mtk-mipi-csi-2-1-mt6893.
+
 config PHY_MTK_MIPI_DSI
 	tristate "MediaTek MIPI-DSI Driver"
 	depends on ARCH_MEDIATEK || COMPILE_TEST

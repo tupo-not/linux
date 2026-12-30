@@ -2316,6 +2316,19 @@ static int mtk_smi_common_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, common);
 	dev_info(dev, "mtk-smi-common probed, commid=%d\n", common->commid);
 
+	/*
+	 * Keep smi_common@1411f000 runtime-resumed.  Runtime suspend of
+	 * this common gates the dispsys_config SMI/GALS clocks used by
+	 * the display fetch path, which causes panel corruption and OVL
+	 * underflow.  Hold one PM reference for the lifetime of the
+	 * device; the reference is intentionally not dropped.
+	 */
+	if (strstr(dev_name(dev), "1411f000.")) {
+		ret = pm_runtime_get_sync(dev);
+		if (ret < 0)
+			dev_notice(dev, "keep-awake get_sync failed: %d\n", ret);
+	}
+
 	if (of_parse_phandle(dev->of_node, "mediatek,cmdq", 0))
 		kthr = kthread_run(smi_cmdq, dev, __func__);
 
@@ -2350,6 +2363,17 @@ static int __maybe_unused mtk_smi_common_resume(struct device *dev)
 	}
 
 	atomic_inc(&common->ref_count);
+
+	/*
+	 * Preserve the bootloader configuration of smi_common@1411f000.
+	 * Its L1LEN/BUS_SEL/M4U_TH/FIFO/DCM values differ from the generic
+	 * mt6893 table below; reprogramming them corrupts the display
+	 * path (panel corruption and OVL underflow).  Keep the bootloader
+	 * values; the MM IOMMU and larb13 path work with them.
+	 */
+	if (strstr(dev_name(common->dev), "1411f000."))
+		return 0;
+
 	if ((common->plat->gen == MTK_SMI_GEN2 || common->plat->gen == MTK_SMI_GEN3)
 		&& bus_sel)
 		writel(bus_sel, common->base + SMI_BUS_SEL);

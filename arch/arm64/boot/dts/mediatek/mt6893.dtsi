@@ -9,6 +9,9 @@
 
 /dts-v1/;
 
+#include <dt-bindings/clock/mediatek,mt6893-clk.h>
+#include <dt-bindings/power/mediatek,mt6893-power.h>
+#include <dt-bindings/phy/phy.h>
 #include <dt-bindings/thermal/mediatek,lvts-thermal.h>
 #include <dt-bindings/thermal/thermal.h>
 
@@ -2591,13 +2594,12 @@
 		phandle = <0xa0>;
 	};
 	iommu1: m4u@1f027000 {
-		cell-index = <0x01>;
-		compatible = "mediatek,iommu_v0";
+		compatible = "mediatek,mt6893-iommu-mm";
 		reg = <0x0 0x1f027000 0x0 0x1000>;
-		mediatek,larbs = <0x62 0x63 0x64 0x65 0x66 0x67 0x68 0x69>;
+		mediatek,larbs = <&smi_larb13>;
 		interrupts = <0x00 0x1f2 0x04>;
-		clocks = <&mdpsys_config 0x2b &scpsys 0x13>;
-		clock-names = "mdp-smi2-ck", "power";
+		clocks = <&mdpsys_config 0x2c>;
+		clock-names = "bclk";
 		#iommu-cells = <0x01>;
 		phandle = <0xc3>;
 	};
@@ -3731,7 +3733,7 @@
 		reg = <0x0 0x1002e000 0x0 0x1000>;
 	};
 	mdpsys_config: mdpsys_config@1f000000 {
-		compatible = "mediatek,mdpsys_config", "syscon";
+		compatible = "mediatek,mdpsys_config", "mediatek,mt6893-mdpsys", "syscon";
 		reg = <0x0 0x1f000000 0x0 0x1000>;
 		#clock-cells = <0x01>;
 		interrupts = <0x00 0x111 0x04>;
@@ -4656,14 +4658,18 @@
 		phandle = <0x59>;
 	};
 	smi_common: smi_common@1411f000 {
-		compatible = "mediatek,smi_common";
+		compatible = "mediatek,mt6893-smi-common";
 		reg = <0x0 0x1411f000 0x0 0x1000>;
-		clocks = <&scpsys 0x14 &dispsys_config 0x2f &dispsys_config 0x30 &dispsys_config 0x31 &dispsys_config 0x32>;
-		clock-names = "scp-dis", "mm-comm", "mm-gals", "mm-infra", "mm-iommu";
-		mediatek,smi-id = <0x15>;
-		mediatek,smi-cnt = <0x20>;
-		mmsys_config = <0x61>;
+		clocks = <&dispsys_config 0x30 &dispsys_config 0x31 &dispsys_config 0x32 &dispsys_config 0x33>;
+		clock-names = "apb", "smi", "gals0", "gals1";
 		phandle = <0x77>;
+		/*
+		 * Enabled again: the downstream common driver now skips
+		 * its register writes for this block (see
+		 * mtk_smi_common_resume()), keeping the bootloader state
+		 * the display path depends on, while still binding so
+		 * mdp_smi_common/larb13/IOMMU chain works.
+		 */
 	};
 	disp_smi_subcom@14120000 {
 		compatible = "mediatek,disp_smi_subcom", "mediatek,smi_common";
@@ -4680,11 +4686,17 @@
 		mediatek,smi-id = <0x19>;
 	};
 	mdp_smi_common: mdp_smi_common@1f002000 {
-		compatible = "mediatek,mdp_smi_common", "mediatek,smi_common";
+		/* Stock compatible list: binds via the downstream
+		 * mt6893-smi-common match (commid 7); the upstream-only
+		 * "mt6893-smi-sub-common" matched nothing here. */
+		compatible = "mediatek,mdp_smi_common",
+			     "mediatek,mt6893-smi-common",
+			     "mediatek,smi-common";
 		reg = <0x0 0x1f002000 0x0 0x1000>;
-		clocks = <&scpsys 0x13 &mdpsys_config 0x29 &mdpsys_config 0x2b>;
-		clock-names = "scp-mdp", "mdp-smi1", "mdp-smi2";
-		mediatek,smi-id = <0x16>;
+		mediatek,smi = <&smi_common>;
+		mediatek,common-id = <0x07>;
+		clocks = <&scpsys 0x13 &mdpsys_config 0x24 &mdpsys_config 0x28 &mdpsys_config 0x2c>;
+		clock-names = "apb", "smi", "gals0", "gals1";
 		phandle = <0x78>;
 	};
 	smi_larb2: smi_larb2@1f003000 {
@@ -4778,43 +4790,163 @@
 		clock-output-names = "mipi_tx1_pll";
 		phandle = <0xa4>;
 	};
-	seninf1@1a004000 {
-		compatible = "mediatek,seninf1";
-		reg = <0x0 0x1a004000 0x0 0x1000>;
+	/*
+	 * MIPI CSI-2 RX analog PHY (DPHY), split-half nodes.
+	 *
+	 * MT6893 camera ANA (top 0x11c80000, span 0x10000) holds four
+	 * 4D1C PHY macros of 0x4000 each; per macro the layout is
+	 *   rx-A +0x0000, rx-B +0x1000, dphy_top +0x2000, cphy_top
+	 *   +0x3000 (shared by both halves).
+	 * The stock HAL CSI-port groups are {0,4,5} = macro 0,
+	 * {1,6,7} = macro 1, {2,8,9} = macro 2, {3,10,11} = macro 3,
+	 * where 4..11 address the A/B split halves; ports 4 and 5 are
+	 * macro 0's A and B halves and feed the seninf CSI2 modules 0
+	 * and 1 respectively.
+	 *
+	 * One DT node per half; the shared +0x2000/+0x3000 blocks are
+	 * mapped (without request) by both.  num-lanes must equal the
+	 * lane count reported by the attached sensor's
+	 * get_mbus_config() (GC02M1 = 1 lane) or the seninf port
+	 * refuses to stream.  The driver derives the macro base from
+	 * the receiver unit address (rx & ~0x1fff).
+	 *
+	 * Board wiring (stock HAL getCSIInfo + custom config):
+	 *   cam2 gc02m1 (depth)  = CSI port 5 = B half + CSI2 module 1
+	 *   cam3 gc02m1 (macro)  = CSI port 4 = A half + CSI2 module 0
+	 */
+	mipi_csi0_a: mipi-csi-0a@11c80000 {
+		compatible = "mediatek,mt6893-csi-rx";
+		reg = <0 0x11c80000 0 0x4000>;
+		phy-type = <PHY_TYPE_DPHY>;
+		num-lanes = <1>;
+		/* stock HAL enables HS trail for GC02M1's <=800 Mbps rate */
+		mipi,hs-trail-en;
+		#phy-cells = <1>;
+		power-domains = <&spm MT6893_POWER_DOMAIN_CAM>;
+		status = "okay";
 	};
-	seninf2@1a005000 {
-		compatible = "mediatek,seninf2";
-		reg = <0x0 0x1a005000 0x0 0x1000>;
+
+	mipi_csi0_b: mipi-csi-0b@11c81000 {
+		compatible = "mediatek,mt6893-csi-rx";
+		reg = <0 0x11c81000 0 0x3000>;
+		phy-type = <PHY_TYPE_DPHY>;
+		num-lanes = <1>;
+		mipi,hs-trail-en;
+		#phy-cells = <1>;
+		power-domains = <&spm MT6893_POWER_DOMAIN_CAM>;
+		status = "okay";
 	};
-	seninf3@1a006000 {
-		compatible = "mediatek,seninf3";
-		reg = <0x0 0x1a006000 0x0 0x1000>;
-	};
-	seninf4@1a007000 {
-		compatible = "mediatek,seninf4";
-		reg = <0x0 0x1a007000 0x0 0x1000>;
-	};
-	seninf5@1a008000 {
-		compatible = "mediatek,seninf5";
-		reg = <0x0 0x1a008000 0x0 0x1000>;
-	};
-	seninf6@1a009000 {
-		compatible = "mediatek,seninf6";
-		reg = <0x0 0x1a009000 0x0 0x1000>;
-	};
-	seninf7@1a00a000 {
-		compatible = "mediatek,seninf7";
-		reg = <0x0 0x1a00a000 0x0 0x1000>;
-	};
-	seninf8@1a00b000 {
-		compatible = "mediatek,seninf8";
-		reg = <0x0 0x1a00b000 0x0 0x1000>;
-	};
-	seninf_top@1a004000 {
-		compatible = "mediatek,seninf_top";
-		reg = <0x0 0x1a004000 0x0 0x1000>;
-		clocks = <&scpsys 0x13 &scpsys 0x17 &camsys 0x8 &topckgen 0x2b &topckgen 0x2c &topckgen 0x2d &topckgen 0x2e &topckgen 0x17 &topckgen 0x18 &topckgen 0x19 &topckgen 0x1a &topckgen 0x3e &topckgen 0x3f &clk26m &topckgen 0x99 &topckgen 0x6d &topckgen 0x98 &topckgen 0x95 &topckgen 0x9a &topckgen 0x9b>;
-		clock-names = "SCP_SYS_MDP", "SCP_SYS_CAM", "CAMSYS_SENINF_CGPDN", "TOP_MUX_SENINF", "TOP_MUX_SENINF1", "TOP_MUX_SENINF2", "TOP_MUX_SENINF3", "TOP_MUX_CAMTG", "TOP_MUX_CAMTG2", "TOP_MUX_CAMTG3", "TOP_MUX_CAMTG4", "TOP_MUX_CAMTG5", "TOP_MUX_CAMTG6", "TOP_CLK26M", "TOP_UNIVP_192M_D8", "TOP_UNIVPLL_D6_D8", "TOP_UNIVP_192M_D4", "TOP_F26M_CK_D2", "TOP_UNIVP_192M_D16", "TOP_UNIVP_192M_D32";
+
+	/* V4L2 seninf component master (ISP6S port): register map and
+	 * mux layout per the stock MT6893 seninf.  The mux/cam_mux
+	 * counts live in mtk_seninf_ops_mt6893.c; the DT values below
+	 * are the same defaults, spelled out for documentation.
+	 */
+	seninf_top: seninf-top@1a004000 {
+		compatible = "mediatek,mt6893-seninf-core";
+		reg = <0 0x1a004000 0 0x8000>;
+		reg-names = "base";
+		seninf_num = <8>;
+		mux_num = <4>;
+		cam_mux_num = <16>;
+		pref_mux_num = <4>;
+		clocks = <&camsys CLK_CAM_SENINF>,
+			 <&topckgen CLK_TOP_SENINF_SEL>,
+			 <&topckgen CLK_TOP_SENINF1_SEL>,
+			 <&topckgen CLK_TOP_CAMTG_SEL>,
+			 <&topckgen CLK_TOP_CAMTG2_SEL>,
+			 <&topckgen CLK_TOP_UNIVPLL_192M_D8>,
+			 <&topckgen CLK_TOP_UNIVPLL_D6_D8>,
+			 <&topckgen CLK_TOP_UNIVPLL_192M_D4>,
+			 <&clk26m>,
+			 <&topckgen CLK_TOP_UNIVPLL_192M_D16>,
+			 <&topckgen CLK_TOP_UNIVPLL_192M_D32>,
+			 <&topckgen CLK_TOP_CAMTM_SEL>;
+		clock-names = "CAMSYS_SENINF_CGPDN",
+			      "TOP_MUX_SENINF",
+			      "TOP_MUX_SENINF1",
+			      "TOP_MUX_CAMTG",
+			      "TOP_MUX_CAMTG2",
+			      "TOP_UNIVP_192M_D8",
+			      "TOP_UNIVPLL_D6_D8",
+			      "TOP_UNIVP_192M_D4",
+			      "TOP_CLK26M",
+			      "TOP_UNIVP_192M_D16",
+			      "TOP_UNIVP_192M_D32",
+			      "TOP_CAMTM";
+		power-domains = <&spm MT6893_POWER_DOMAIN_CAM>;
+		status = "okay";
+
+		seninf_csi_port_4: seninf-csi-port-4 {
+			compatible = "mediatek,mt6893-seninf";
+			mediatek,csi-port = "4";
+			phys = <&mipi_csi0_a PHY_TYPE_DPHY>;
+			phy-names = "csi4";
+			status = "okay";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					/* Board file pairs this with the
+					 * sensor endpoint (see
+					 * &seninf4_in in the board dts).
+					 */
+					seninf4_in: endpoint {
+					};
+				};
+
+				/* CSI port 4 = macro-0 A half + CSI2
+				 * module 0; on X6710 that is the
+				 * macro camera (gc02m1macro) -> camsv3.
+				 */
+				port@1 {
+					reg = <1>;
+					seninf4_camsv3: endpoint {
+						remote-endpoint =
+							<&camsv3_in>;
+					};
+				};
+			};
+		};
+
+		seninf_csi_port_5: seninf-csi-port-5 {
+			compatible = "mediatek,mt6893-seninf";
+			mediatek,csi-port = "5";
+			phys = <&mipi_csi0_b PHY_TYPE_DPHY>;
+			phy-names = "csi5";
+			status = "okay";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					/* Board file pairs this with the
+					 * sensor endpoint (see
+					 * &seninf5_in in the board dts).
+					 */
+					seninf5_in: endpoint {
+					};
+				};
+
+				/* CSI port 5 = macro-0 B half + CSI2
+				 * module 1; on X6710 that is the
+				 * depth camera (gc02m1) -> camsv2
+				 * (CAM_MUX5, hardware verified).
+				 */
+				port@1 {
+					reg = <1>;
+					seninf5_camsv2: endpoint {
+						remote-endpoint =
+							<&camsv2_in>;
+					};
+				};
+			};
+		};
 	};
 	camsys: camsys@1a000000 {
 		compatible = "mediatek,camsys", "syscon";
@@ -4825,13 +4957,12 @@
 		phandle = <0xa6>;
 	};
 	smi_larb13: smi_larb13@1a001000 {
-		compatible = "mediatek,smi_larb13", "mediatek,smi_larb";
+		compatible = "mediatek,smi_larb13", "mediatek,mt6893-smi-larb";
 		reg = <0x0 0x1a001000 0x0 0x1000>;
 		mediatek,larb-id = <0x0d>;
-		interrupts = <0x00 0x13c 0x04>;
-		clocks = <&scpsys 0x17 &camsys 0x1>;
-		clock-names = "scp-cam", "cam-larb13";
-		mediatek,smi-id = <0x0d>;
+		mediatek,smi = <&mdp_smi_common>;
+		clocks = <&scpsys 0x17 &scpsys 0x17>;
+		clock-names = "apb", "smi";
 		phandle = <0x67>;
 	};
 	smi_larb14: smi_larb14@1a002000 {
@@ -4952,45 +5083,77 @@
 		interrupts = <0x00 0x140 0x04>;
 		phandle = <0x193>;
 	};
-	camsv1@1a090000 {
-		compatible = "mediatek,camsv1";
-		reg = <0x0 0x1a090000 0x0 0x1000>;
-		interrupts = <0x00 0x143 0x04>;
-	};
-	camsv2@1a091000 {
-		compatible = "mediatek,camsv2";
-		reg = <0x0 0x1a091000 0x0 0x1000>;
-		interrupts = <0x00 0x144 0x04>;
-	};
-	camsv3@1a092000 {
-		compatible = "mediatek,camsv3";
-		reg = <0x0 0x1a092000 0x0 0x1000>;
+	/*
+	 * V4L2 camsv (ISP6S port).  camsvN sits on CAM_MUX 3+N (engine
+	 * names in mtk_seninf.c), so the X6710 depth/macro modules sit on
+	 * camsv2/camsv3 = CAM_MUX 5/6 (CAM_MUX5 hardware-verified feeding
+	 * camsv2; CAM_MUX6 is the sequential camsv3 slot).  The node
+	 * name is the subdev name (dev_name) and must match the engine
+	 * table.  Port ids follow the stock DTB: 0x1a4/0x1a5 with the
+	 * stock 0x20000 flag bit dropped.
+	 */
+	camsv2: camsv2@1a092000 {
+		compatible = "mediatek,mt6893-camsv";
+		reg = <0 0x1a092000 0 0x1000>;
 		interrupts = <0x00 0x145 0x04>;
+		mediatek,cammux-id = <5>;
+		iommus = <&iommu1 0x1a4>;
+		power-domains = <&spm MT6893_POWER_DOMAIN_CAM>;
+		clocks = <&camsys CLK_CAM_CAM>,
+			 <&camsys CLK_CAM_CAMTG>,
+			 <&camsys CLK_CAM_CAMSV2>,
+			 <&camsys CLK_CAM_LARB13>,
+			 <&topckgen CLK_TOP_CAMTM_SEL>;
+		clock-names = "CAMSYS_CAM_CGPDN",
+			      "CAMSYS_CAMTG_CGPDN",
+			      "CAMSYS_CAMSV_CGPDN",
+			      "CAMSYS_LARB_CGPDN",
+			      "TOPCKGEN_TOP_MUX_CAMTM";
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				camsv2_in: endpoint {
+					remote-endpoint =
+						<&seninf5_camsv2>;
+				};
+			};
+		};
 	};
-	camsv4@1a093000 {
-		compatible = "mediatek,camsv4";
-		reg = <0x0 0x1a093000 0x0 0x1000>;
+
+	camsv3: camsv3@1a093000 {
+		compatible = "mediatek,mt6893-camsv";
+		reg = <0 0x1a093000 0 0x1000>;
 		interrupts = <0x00 0x146 0x04>;
-	};
-	camsv5@1a094000 {
-		compatible = "mediatek,camsv5";
-		reg = <0x0 0x1a094000 0x0 0x1000>;
-		interrupts = <0x00 0x147 0x04>;
-	};
-	camsv6@1a095000 {
-		compatible = "mediatek,camsv6";
-		reg = <0x0 0x1a095000 0x0 0x1000>;
-		interrupts = <0x00 0x148 0x04>;
-	};
-	camsv7@1a096000 {
-		compatible = "mediatek,camsv7";
-		reg = <0x0 0x1a096000 0x0 0x1000>;
-		interrupts = <0x00 0x14c 0x04>;
-	};
-	camsv8@1a097000 {
-		compatible = "mediatek,camsv8";
-		reg = <0x0 0x1a097000 0x0 0x1000>;
-		interrupts = <0x00 0x14d 0x04>;
+		mediatek,cammux-id = <6>;
+		iommus = <&iommu1 0x1a5>;
+		power-domains = <&spm MT6893_POWER_DOMAIN_CAM>;
+		clocks = <&camsys CLK_CAM_CAM>,
+			 <&camsys CLK_CAM_CAMTG>,
+			 <&camsys CLK_CAM_CAMSV2>, /* shared MT6893 gate bit10, see clk-mt6893-cam.c */
+			 <&camsys CLK_CAM_LARB13>,
+			 <&topckgen CLK_TOP_CAMTM_SEL>;
+		clock-names = "CAMSYS_CAM_CGPDN",
+			      "CAMSYS_CAMTG_CGPDN",
+			      "CAMSYS_CAMSV_CGPDN",
+			      "CAMSYS_LARB_CGPDN",
+			      "TOPCKGEN_TOP_MUX_CAMTM";
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				camsv3_in: endpoint {
+					remote-endpoint =
+						<&seninf4_camsv3>;
+				};
+			};
+		};
 	};
 	imgsys_config: imgsys_config@15020000 {
 		compatible = "mediatek,imgsys", "syscon";
@@ -5700,9 +5863,12 @@
 		id = <0x04>;
 		reg = <0x00 0x11d02000 0x00 0x1000 0x00 0x11000380 0x00 0x180>;
 		interrupts = <0x00 0x74 0x04>;
-		clocks = <&infracfg_ao 0x2a &infracfg_ao 0x49>;
-		clock-names = "main", "dma";
-		clock-div = <0x05>;
+		/* X6710 stock DTS: wrapper gate 2 is the controller clock
+		 * (i2c_sel /1), APDMA is the DMA clock; keep the infra gate as
+		 * an extra arb clock so both gates are enabled. */
+		clocks = <&imp_iic_wrap_s 0x02 &infracfg_ao 0x49 &infracfg_ao 0x2a>;
+		clock-names = "main", "dma", "arb";
+		clock-div = <0x01>;
 		scl-gpio-id = <0x8b>;
 		sda-gpio-id = <0x8c>;
 		gpio_start = <0x11d10000>;
@@ -5810,9 +5976,12 @@
 		id = <0x08>;
 		reg = <0x00 0x11d04000 0x00 0x1000 0x00 0x11000780 0x00 0x180>;
 		interrupts = <0x00 0x78 0x04>;
-		clocks = <&infracfg_ao 0x43 &infracfg_ao 0x49>;
-		clock-names = "main", "dma";
-		clock-div = <0x05>;
+		/* X6710 stock DTS: wrapper gate 4 is the controller clock
+		 * (i2c_sel /1), APDMA is the DMA clock; keep the infra gate as
+		 * an extra arb clock so both gates are enabled. */
+		clocks = <&imp_iic_wrap_s 0x04 &infracfg_ao 0x49 &infracfg_ao 0x43>;
+		clock-names = "main", "dma", "arb";
+		clock-div = <0x01>;
 		scl-gpio-id = <0x7a>;
 		sda-gpio-id = <0x7b>;
 		gpio_start = <0x11d10000>;
@@ -6209,6 +6378,19 @@
 				reg = <0x11>;
 				clocks = <&topckgen 0x74 &infracfg_ao 0x28 &infracfg_ao 0x22>;
 				clock-names = "audio", "audio1", "audio2";
+				#power-domain-cells = <0x00>;
+			};
+
+			/*
+			 * CAM MTCMOS island: camsys main + seninf + camsv +
+			 * the MIPI RX analog PHY.  ctl_offs 0x35c per the
+			 * same-die vendor SPM (chopin clk-mt6885-pg.c
+			 * CAM_PWR_CON); index 19 per the community power
+			 * binding (whose AUDIO=17 and MD1=24 domains are
+			 * verified working on this board).
+			 */
+			cam_pd: power-domain@19 {
+				reg = <19>;
 				#power-domain-cells = <0x00>;
 			};
 		};
